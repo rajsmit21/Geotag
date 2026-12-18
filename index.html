@@ -1,0 +1,1432 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoTag Studio — Manual Image Geo-Tagging & EXIF GPS Tool</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/piexifjs/1.0.6/piexif.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+    #map {
+      height: 300px;
+      width: 100%;
+      border-radius: 0.75rem;
+      z-index: 10;
+    }
+    .leaflet-container {
+      font-family: 'Inter', sans-serif;
+      background: #e2e8f0;
+    }
+    .drop-active {
+      border-color: #0d9488 !important;
+      background-color: #f0fdfa !important;
+    }
+    .toast-enter {
+      animation: slideUp 0.25s ease-out forwards;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="map-pin" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">GeoTag Studio</h1>
+          <p class="text-[11px] text-slate-500 hidden sm:block leading-none">Client-side EXIF GPS metadata editor & stamp tool</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center bg-slate-100 p-1 rounded-xl shrink-0" role="tablist">
+        <button id="tabStudioBtn" type="button" role="tab" aria-selected="true"
+          class="px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition bg-white text-teal-700 shadow-sm">
+          Tag Studio
+        </button>
+        <button id="tabGuideBtn" type="button" role="tab" aria-selected="false"
+          class="px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition text-slate-600 hover:text-slate-900">
+          GeoTag Guide
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+
+    <!-- STUDIO VIEW -->
+    <section id="studioView" class="space-y-6">
+
+      <!-- Privacy Notice Banner -->
+      <div class="bg-teal-50 border border-teal-200/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 text-sm text-teal-900">
+          <i data-lucide="shield-check" class="w-4 h-4 text-teal-600 shrink-0"></i>
+          <span><strong>100% private:</strong> Images are processed directly in your browser and never uploaded to a server.</span>
+        </div>
+        <div id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white text-xs font-medium text-slate-600 border border-teal-200">
+          <span class="w-2 h-2 rounded-full bg-slate-300"></span>
+          No image loaded
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left Column: Image Upload & Preview -->
+        <div class="lg:col-span-6 space-y-5">
+
+          <!-- Upload Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                <i data-lucide="image" class="w-4 h-4 text-teal-600"></i>
+                1. Image Input & Preview
+              </h2>
+              <div class="flex items-center gap-2">
+                <label for="fileInput" class="cursor-pointer text-xs font-medium text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 px-2.5 py-1.5 rounded-lg transition">
+                  Choose File
+                </label>
+                <button id="clearImageBtn" type="button" class="hidden text-xs font-medium text-slate-500 hover:text-rose-600 px-2 py-1.5 rounded-lg hover:bg-rose-50 transition">
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <input id="fileInput" type="file" accept="image/jpeg,image/jpg,image/png,image/webp" class="sr-only" />
+
+            <!-- Drop Zone -->
+            <div id="dropZone"
+              class="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center transition cursor-pointer hover:border-teal-400 hover:bg-slate-50">
+              <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mb-3">
+                <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-medium text-slate-700">Drop a photo here or click to browse</p>
+              <p class="text-xs text-slate-500 mt-1">Supports JPEG (native EXIF), PNG, and WebP (converted to JPEG on export)</p>
+            </div>
+
+            <!-- Preview Container (Hidden until loaded) -->
+            <div id="previewWrapper" class="hidden space-y-3">
+              <div class="relative rounded-xl overflow-hidden bg-slate-900/5 border border-slate-200 flex items-center justify-center">
+                <canvas id="previewCanvas" class="max-w-full h-auto block max-h-[440px] object-contain"></canvas>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span id="fileNameLabel" class="font-medium text-slate-800 truncate max-w-[200px]"></span>
+                  <span id="fileMetaLabel" class="text-slate-500 whitespace-nowrap"></span>
+                </div>
+                <span id="formatNote" class="hidden px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-medium">
+                  Converted to JPEG on export
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Existing EXIF GPS Inspector -->
+          <div id="existingExifCard" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h3 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                <i data-lucide="scan-search" class="w-4 h-4 text-teal-600"></i>
+                Existing GPS Metadata
+              </h3>
+              <div class="flex items-center gap-2">
+                <button id="loadExistingBtn" type="button" class="hidden text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg transition">
+                  Use These Coords
+                </button>
+                <button id="stripGpsBtn" type="button" class="hidden text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg transition">
+                  Strip GPS Only
+                </button>
+              </div>
+            </div>
+            <div id="existingExifBody" class="text-xs text-slate-600 space-y-1"></div>
+          </div>
+
+          <!-- Planned EXIF Binary Preview -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h3 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                <i data-lucide="code-2" class="w-4 h-4 text-teal-600"></i>
+                EXIF GPS IFD Payload (0x8825)
+              </h3>
+              <span class="text-[11px] font-mono text-slate-500">WGS-84</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 text-slate-500">
+                    <th class="py-1.5 pr-3 font-medium">Tag</th>
+                    <th class="py-1.5 pr-3 font-medium">Hex</th>
+                    <th class="py-1.5 font-medium">Value Written</th>
+                  </tr>
+                </thead>
+                <tbody id="exifPreviewTable" class="divide-y divide-slate-100 font-mono text-[11px] text-slate-700"></tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Right Column: Map Picker & Manual Controls -->
+        <div class="lg:col-span-6 space-y-5">
+
+          <!-- Map Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                <i data-lucide="map" class="w-4 h-4 text-teal-600"></i>
+                2. Search or Pick Location
+              </h2>
+              <div class="flex items-center gap-1.5">
+                <button id="layerToggleBtn" type="button" class="text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1">
+                  <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                  <span id="layerLabel">Satellite</span>
+                </button>
+                <button id="locateBtn" type="button" class="text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 shadow-sm">
+                  <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                  Auto Geo-Tag
+                </button>
+              </div>
+            </div>
+
+            <!-- Location Search Bar -->
+            <div class="relative mb-3">
+              <div class="flex gap-2">
+                <div class="relative flex-1">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input id="locationSearchInput" type="text" autocomplete="off"
+                    placeholder="Search city, landmark, or address (e.g., Laxmi Vilas Palace)..."
+                    class="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500" />
+                  <button id="clearSearchBtn" type="button" aria-label="Clear search"
+                    class="hidden absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-md">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                <button id="searchLocationBtn" type="button"
+                  class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium transition shrink-0 flex items-center gap-1.5">
+                  Search
+                </button>
+              </div>
+              <div id="searchResultsDropdown"
+                class="hidden absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-20 max-h-60 overflow-y-auto divide-y divide-slate-100">
+              </div>
+            </div>
+
+            <div id="map" class="border border-slate-200"></div>
+            <p class="text-[11px] text-slate-500 mt-2">Search a place above, tap <strong>Auto Geo-Tag</strong> for live GPS + address, or drag the pin manually.</p>
+          </div>
+
+          <!-- Manual Coordinates & Metadata Form -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                <i data-lucide="sliders-horizontal" class="w-4 h-4 text-teal-600"></i>
+                3. Manual Geo-Tag Details
+              </h2>
+              <div class="inline-flex bg-slate-100 p-0.5 rounded-lg text-xs">
+                <button id="modeDDBtn" type="button" class="px-2.5 py-1 rounded-md font-medium bg-white text-teal-700 shadow-sm">DD</button>
+                <button id="modeDMSBtn" type="button" class="px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900">DMS</button>
+              </div>
+            </div>
+
+            <!-- Decimal Degrees Inputs -->
+            <div id="ddInputs" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="latInput" class="block text-xs font-medium text-slate-600 mb-1">Latitude (-90 to 90)</label>
+                <input id="latInput" type="number" step="0.000001" min="-90" max="90" value="22.307159"
+                  class="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500" />
+              </div>
+              <div>
+                <label for="lonInput" class="block text-xs font-medium text-slate-600 mb-1">Longitude (-180 to 180)</label>
+                <input id="lonInput" type="number" step="0.000001" min="-180" max="180" value="73.181219"
+                  class="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500" />
+              </div>
+            </div>
+
+            <!-- DMS Inputs -->
+            <div id="dmsInputs" class="hidden space-y-3">
+              <div>
+                <span class="block text-xs font-medium text-slate-600 mb-1">Latitude (Degrees / Minutes / Seconds / Ref)</span>
+                <div class="grid grid-cols-4 gap-2">
+                  <input id="latDeg" type="number" min="0" max="90" step="1" placeholder="Deg" class="px-2.5 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <input id="latMin" type="number" min="0" max="59" step="1" placeholder="Min" class="px-2.5 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <input id="latSec" type="number" min="0" max="59.99" step="0.01" placeholder="Sec" class="px-2.5 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <select id="latRef" class="px-2 py-2 text-sm font-mono rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none">
+                    <option value="N">N</option>
+                    <option value="S">S</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <span class="block text-xs font-medium text-slate-600 mb-1">Longitude (Degrees / Minutes / Seconds / Ref)</span>
+                <div class="grid grid-cols-4 gap-2">
+                  <input id="lonDeg" type="number" min="0" max="180" step="1" placeholder="Deg" class="px-2.5 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <input id="lonMin" type="number" min="0" max="59" step="1" placeholder="Min" class="px-2.5 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <input id="lonSec" type="number" min="0" max="59.99" step="0.01" placeholder="Sec" class="px-2.5 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+                  <select id="lonRef" class="px-2 py-2 text-sm font-mono rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none">
+                    <option value="E">E</option>
+                    <option value="W">W</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Altitude, Method & DateTime -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="altInput" class="block text-xs font-medium text-slate-600 mb-1">Altitude (meters, optional)</label>
+                <div class="flex gap-2">
+                  <input id="altInput" type="number" step="0.1" min="0" placeholder="39" value="39"
+                    class="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500" />
+                  <select id="altRefInput" class="px-2.5 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 shrink-0">
+                    <option value="0">Above SL</option>
+                    <option value="1">Below SL</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label for="methodInput" class="block text-xs font-medium text-slate-600 mb-1">Processing Method</label>
+                <select id="methodInput" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                  <option value="MANUAL" selected>MANUAL (entered by hand)</option>
+                  <option value="GPS">GPS</option>
+                  <option value="CELLID">CELLID</option>
+                  <option value="WLAN">WLAN</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="dateTimeInput" class="block text-xs font-medium text-slate-600 mb-1">Capture Date & Time (Local)</label>
+                <input id="dateTimeInput" type="datetime-local"
+                  class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500" />
+              </div>
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label for="labelInput" class="block text-xs font-medium text-slate-600">Place Name / Note (optional)</label>
+                  <button id="reverseGeocodeBtn" type="button"
+                    class="text-[11px] font-medium text-teal-700 hover:text-teal-800 flex items-center gap-1 transition">
+                    <i data-lucide="sparkles" class="w-3 h-3"></i>
+                    Auto-fill address
+                  </button>
+                </div>
+                <input id="labelInput" type="text" placeholder="e.g., Vadodara, Gujarat, India" value="Vadodara, Gujarat, India"
+                  class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500" />
+              </div>
+            </div>
+
+            <!-- Options & Visual Stamp -->
+            <div class="pt-3 border-t border-slate-100 space-y-2.5">
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input id="writeTimestampToggle" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-teal-600 rounded" />
+                <span class="text-xs text-slate-700">
+                  <strong>Write UTC GPS timestamp</strong> (<code>GPSTimeStamp</code> &amp; <code>GPSDateStamp</code>)
+                </span>
+              </label>
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input id="stampToggle" type="checkbox" class="mt-0.5 w-4 h-4 accent-teal-600 rounded" />
+                <span class="text-xs text-slate-700">
+                  <strong>Overlay visual geo-tag stamp</strong> on the photo (shows label, DD/DMS coordinates, altitude &amp; date)
+                </span>
+              </label>
+              <div id="stampOptions" class="hidden pl-6 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                <span>Position:</span>
+                <label class="inline-flex items-center gap-1 cursor-pointer">
+                  <input type="radio" name="stampPos" value="bottom" checked class="accent-teal-600" /> Bottom
+                </label>
+                <label class="inline-flex items-center gap-1 cursor-pointer">
+                  <input type="radio" name="stampPos" value="top" class="accent-teal-600" /> Top
+                </label>
+              </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="pt-2 flex flex-col sm:flex-row gap-2.5">
+              <button id="downloadBtn" type="button" disabled
+                class="flex-1 py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                Download Geo-Tagged JPEG
+              </button>
+              <button id="copyCoordsBtn" type="button"
+                class="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-sm transition flex items-center justify-center gap-2 shrink-0">
+                <i data-lucide="copy" class="w-4 h-4"></i>
+                Copy Coords
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- RESEARCH GUIDE VIEW -->
+    <section id="guideView" class="hidden space-y-6 max-w-4xl mx-auto">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div>
+          <span class="inline-block px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-semibold mb-2">Technical Reference</span>
+          <h2 class="text-2xl font-bold tracking-tight text-slate-900">How Photo Geo-Tagging Works</h2>
+          <p class="text-sm text-slate-600 mt-1.5 leading-relaxed">
+            A geo-tag attaches geographic coordinates (latitude, longitude, and optionally altitude, timestamp, and direction) to a digital photo. In JPEG files, standard camera and mapping software store this inside the <strong>EXIF APP1</strong> metadata segment using the TIFF Image File Directory (IFD) structure.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h3 class="text-sm font-semibold text-slate-800 mb-1.5">1. Where GPS Data Lives</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              The JPEG <code>APP1</code> segment holds the <code>0th IFD</code>, which contains a pointer tag <code>0x8825</code> (decimal 34853) pointing to the dedicated <strong>GPS Info IFD</strong>. Whenever a GPS Info IFD is present, <code>GPSVersionID</code> (<code>0x0000</code>) is mandatory.
+            </p>
+          </div>
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h3 class="text-sm font-semibold text-slate-800 mb-1.5">2. DMS Rational Encoding</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              EXIF stores coordinates as <strong>three unsigned rational numbers</strong> representing Degrees, Minutes, and Seconds — e.g., <code>[[22,1], [18,1], [2577,100]]</code>. Because numbers are unsigned, separate hemisphere tags (<code>N/S</code> and <code>E/W</code>) indicate the sign.
+            </p>
+          </div>
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h3 class="text-sm font-semibold text-slate-800 mb-1.5">3. Time, Datum &amp; Method</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              <code>GPSTimeStamp</code> and <code>GPSDateStamp</code> are stored in <strong>UTC</strong>. The standard horizontal reference system is <strong>WGS-84</strong> (<code>GPSMapDatum</code>). For hand-entered coordinates, EXIF defines <code>GPSProcessingMethod = "MANUAL"</code>.
+            </p>
+          </div>
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h3 class="text-sm font-semibold text-slate-800 mb-1.5">4. Metadata Layers &amp; Privacy</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Location can also be duplicated inside <strong>XMP</strong> (<code>exif:</code> namespace) or <strong>C2PA Content Credentials</strong>. EXIF itself is unsigned — anyone can edit it — so apps like Google Photos or forensic tools treat it as descriptive metadata, not cryptographic proof.
+            </p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <h3 class="text-sm font-semibold text-slate-800 mb-2.5">Key EXIF GPS IFD Tags</h3>
+          <table class="w-full text-xs text-left border-collapse border border-slate-200 rounded-xl overflow-hidden">
+            <thead class="bg-slate-100 text-slate-700">
+              <tr>
+                <th class="py-2 px-3 font-semibold border-b border-slate-200">Hex ID</th>
+                <th class="py-2 px-3 font-semibold border-b border-slate-200">Tag Name</th>
+                <th class="py-2 px-3 font-semibold border-b border-slate-200">EXIF Type</th>
+                <th class="py-2 px-3 font-semibold border-b border-slate-200">Purpose</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 text-slate-600">
+              <tr><td class="py-2 px-3 font-mono">0x0000</td><td class="py-2 px-3 font-medium text-slate-800">GPSVersionID</td><td class="py-2 px-3 font-mono">byte[4]</td><td class="py-2 px-3">Mandatory GPS IFD version (e.g. 2.3.0.0)</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0001</td><td class="py-2 px-3 font-medium text-slate-800">GPSLatitudeRef</td><td class="py-2 px-3 font-mono">ascii[2]</td><td class="py-2 px-3">Hemisphere: <code>N</code> (North) or <code>S</code> (South)</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0002</td><td class="py-2 px-3 font-medium text-slate-800">GPSLatitude</td><td class="py-2 px-3 font-mono">rational[3]</td><td class="py-2 px-3">Unsigned latitude in [deg, min, sec]</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0003</td><td class="py-2 px-3 font-medium text-slate-800">GPSLongitudeRef</td><td class="py-2 px-3 font-mono">ascii[2]</td><td class="py-2 px-3">Hemisphere: <code>E</code> (East) or <code>W</code> (West)</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0004</td><td class="py-2 px-3 font-medium text-slate-800">GPSLongitude</td><td class="py-2 px-3 font-mono">rational[3]</td><td class="py-2 px-3">Unsigned longitude in [deg, min, sec]</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0005</td><td class="py-2 px-3 font-medium text-slate-800">GPSAltitudeRef</td><td class="py-2 px-3 font-mono">byte</td><td class="py-2 px-3"><code>0</code> = Above Sea Level, <code>1</code> = Below Sea Level</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0006</td><td class="py-2 px-3 font-medium text-slate-800">GPSAltitude</td><td class="py-2 px-3 font-mono">rational</td><td class="py-2 px-3">Altitude in meters</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0007</td><td class="py-2 px-3 font-medium text-slate-800">GPSTimeStamp</td><td class="py-2 px-3 font-mono">rational[3]</td><td class="py-2 px-3">UTC time [hour, minute, second]</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x0012</td><td class="py-2 px-3 font-medium text-slate-800">GPSMapDatum</td><td class="py-2 px-3 font-mono">ascii</td><td class="py-2 px-3">Geodetic datum (typically <code>WGS-84</code>)</td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x001B</td><td class="py-2 px-3 font-medium text-slate-800">GPSProcessingMethod</td><td class="py-2 px-3 font-mono">undefined</td><td class="py-2 px-3">Fix source: <code>GPS</code>, <code>CELLID</code>, <code>WLAN</code>, or <code>MANUAL</code></td></tr>
+              <tr><td class="py-2 px-3 font-mono">0x001D</td><td class="py-2 px-3 font-medium text-slate-800">GPSDateStamp</td><td class="py-2 px-3 font-mono">ascii[11]</td><td class="py-2 px-3">UTC date formatted as <code>YYYY:MM:DD</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 leading-relaxed">
+          <strong>Precision tip:</strong> One second of latitude equals roughly 31 meters on the ground. Saving seconds to hundredths (e.g., <code>2577/100</code> = <code>25.77"</code>) gives roughly <strong>0.3-meter</strong> precision. PNG and WebP files uploaded here are converted to JPEG upon export so every photo viewer and gallery app reads the embedded EXIF GPS block reliably.
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    // ---- App State ----
+    const state = {
+      fileName: '',
+      mimeType: '',
+      isJpeg: false,
+      originalDataUrl: null,
+      loadedImage: null,
+      existingExif: null,
+      existingGps: null,
+      lat: 22.307159,
+      lon: 73.181219,
+      alt: 39,
+      altRef: 0,
+      method: 'MANUAL',
+      dateTimeLocal: '',
+      label: 'Vadodara, Gujarat, India',
+      writeTimestamp: true,
+      stampEnabled: false,
+      stampPos: 'bottom',
+      coordMode: 'dd',
+      mapLayer: 'street'
+    };
+
+    // ---- Helper Functions ----
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-teal-700 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-slate-900 text-white'
+      };
+      el.className = `toast-enter pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-medium max-w-sm ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 3200);
+    }
+
+    function toLocalInputString(date) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function clamp(val, min, max) {
+      return Math.min(Math.max(val, min), max);
+    }
+
+    // Exact DMS conversion with carry-over guard (prevents sec=60.00)
+    function degToDmsParts(degFloat) {
+      const abs = Math.abs(degFloat);
+      let d = Math.floor(abs);
+      const minFloat = (abs - d) * 60;
+      let m = Math.floor(minFloat);
+      let sHundredths = Math.round((minFloat - m) * 60 * 100);
+      if (sHundredths >= 6000) {
+        sHundredths -= 6000;
+        m += 1;
+      }
+      if (m >= 60) {
+        m -= 60;
+        d += 1;
+      }
+      return { d, m, s: sHundredths / 100, sHundredths };
+    }
+
+    function degToDmsRational(degFloat) {
+      const { d, m, sHundredths } = degToDmsParts(degFloat);
+      return [[d, 1], [m, 1], [sHundredths, 100]];
+    }
+
+    function dmsRationalToDeg(dms, ref) {
+      if (!Array.isArray(dms) || dms.length !== 3) return null;
+      const toNum = (pair) => (Array.isArray(pair) && pair[1] ? pair[0] / pair[1] : Number(pair) || 0);
+      let val = toNum(dms[0]) + toNum(dms[1]) / 60 + toNum(dms[2]) / 3600;
+      if (ref === 'S' || ref === 'W') val = -val;
+      return val;
+    }
+
+    function formatDmsString(lat, lon) {
+      const la = degToDmsParts(lat);
+      const lo = degToDmsParts(lon);
+      const latR = lat >= 0 ? 'N' : 'S';
+      const lonR = lon >= 0 ? 'E' : 'W';
+      return `${la.d}° ${la.m}' ${la.s.toFixed(2)}" ${latR}, ${lo.d}° ${lo.m}' ${lo.s.toFixed(2)}" ${lonR}`;
+    }
+
+    function encodeGpsProcessingMethod(str) {
+      // EXIF undefined field: 8-byte ASCII charset header + text
+      const header = 'ASCII\0\0\0';
+      return header + str;
+    }
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function getUtcStampParts() {
+      const dt = state.dateTimeLocal ? new Date(state.dateTimeLocal) : new Date();
+      const validDate = isNaN(dt.getTime()) ? new Date() : dt;
+      const y = validDate.getUTCFullYear();
+      const mo = String(validDate.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(validDate.getUTCDate()).padStart(2, '0');
+      const h = validDate.getUTCHours();
+      const mi = validDate.getUTCMinutes();
+      const s = validDate.getUTCSeconds();
+      return {
+        dateStamp: `${y}:${mo}:${d}`,
+        timeStamp: [[h, 1], [mi, 1], [s, 1]],
+        readableUtc: `${y}-${mo}-${d} ${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(s).padStart(2, '0')} UTC`
+      };
+    }
+
+    // ---- Initialize Map (ArcGIS keyless HTTPS tiles for Canvas compatibility) ----
+    let map, marker, streetLayer, satLayer;
+    function initMap() {
+      map = L.map('map', {
+        center: [state.lat, state.lon],
+        zoom: 12,
+        zoomControl: true
+      });
+
+      streetLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxNativeZoom: 18,
+        maxZoom: 19
+      }).addTo(map);
+
+      satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Imagery &copy; Esri',
+        maxNativeZoom: 18,
+        maxZoom: 19
+      });
+
+      const pinIcon = L.divIcon({
+        className: 'custom-map-pin',
+        html: '<svg width="32" height="40" viewBox="0 0 32 40" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M16 0C7.163 0 0 7.163 0 16c0 11.2 14.4 22.8 15.02 23.29a1.55 1.55 0 0 0 1.96 0C17.6 38.8 32 27.2 32 16 32 7.163 24.837 0 16 0z" fill="#0d9488"/><circle cx="16" cy="15.5" r="6" fill="#ffffff"/></svg>',
+        iconSize: [32, 40],
+        iconAnchor: [16, 40]
+      });
+      marker = L.marker([state.lat, state.lon], { draggable: true, icon: pinIcon }).addTo(map);
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        updateCoords(pos.lat, pos.lng, false);
+      });
+
+      map.on('click', (e) => {
+        updateCoords(e.latlng.lat, e.latlng.lng, false);
+      });
+    }
+
+    // ---- Sync UI ----
+    function updateCoords(lat, lon, panMap = true) {
+      const cleanLat = Number(clamp(Number(lat) || 0, -90, 90).toFixed(6));
+      const cleanLon = Number(clamp(Number(lon) || 0, -180, 180).toFixed(6));
+      state.lat = cleanLat;
+      state.lon = cleanLon;
+
+      document.getElementById('latInput').value = cleanLat;
+      document.getElementById('lonInput').value = cleanLon;
+
+      const la = degToDmsParts(cleanLat);
+      const lo = degToDmsParts(cleanLon);
+      document.getElementById('latDeg').value = la.d;
+      document.getElementById('latMin').value = la.m;
+      document.getElementById('latSec').value = la.s.toFixed(2);
+      document.getElementById('latRef').value = cleanLat >= 0 ? 'N' : 'S';
+
+      document.getElementById('lonDeg').value = lo.d;
+      document.getElementById('lonMin').value = lo.m;
+      document.getElementById('lonSec').value = lo.s.toFixed(2);
+      document.getElementById('lonRef').value = cleanLon >= 0 ? 'E' : 'W';
+
+      if (marker) marker.setLatLng([cleanLat, cleanLon]);
+      if (panMap && map) map.panTo([cleanLat, cleanLon]);
+
+      renderExifTable();
+      renderPreviewCanvas();
+    }
+
+    function renderExifTable() {
+      const latRef = state.lat >= 0 ? 'N' : 'S';
+      const lonRef = state.lon >= 0 ? 'E' : 'W';
+      const latRat = degToDmsRational(state.lat);
+      const lonRat = degToDmsRational(state.lon);
+      const hasAlt = state.alt !== '' && !isNaN(Number(state.alt));
+      const altHundredths = hasAlt ? Math.round(Math.abs(Number(state.alt)) * 100) : 0;
+      const utc = getUtcStampParts();
+
+      const rows = [
+        ['GPSVersionID', '0x0000', '[2, 3, 0, 0]'],
+        ['GPSLatitudeRef', '0x0001', `"${latRef}"`],
+        ['GPSLatitude', '0x0002', JSON.stringify(latRat)],
+        ['GPSLongitudeRef', '0x0003', `"${lonRef}"`],
+        ['GPSLongitude', '0x0004', JSON.stringify(lonRat)],
+      ];
+      if (hasAlt) {
+        rows.push(['GPSAltitudeRef', '0x0005', `${state.altRef} (${state.altRef === 0 ? 'Above SL' : 'Below SL'})`]);
+        rows.push(['GPSAltitude', '0x0006', `[${altHundredths}, 100] (${Number(state.alt).toFixed(1)} m)`]);
+      }
+      if (state.writeTimestamp) {
+        rows.push(['GPSTimeStamp', '0x0007', JSON.stringify(utc.timeStamp)]);
+        rows.push(['GPSDateStamp', '0x001D', `"${utc.dateStamp}"`]);
+      }
+      rows.push(['GPSMapDatum', '0x0012', '"WGS-84"']);
+      rows.push(['GPSProcessingMethod', '0x001B', `ASCII\\0\\0\\0${state.method}`]);
+
+      const tbody = document.getElementById('exifPreviewTable');
+      tbody.innerHTML = rows.map(([name, hex, val]) => `
+        <tr>
+          <td class="py-1.5 pr-3 text-slate-800 font-medium">${name}</td>
+          <td class="py-1.5 pr-3 text-teal-700">${hex}</td>
+          <td class="py-1.5 text-slate-600 break-all">${val}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderPreviewCanvas() {
+      if (!state.loadedImage) return;
+      const canvas = document.getElementById('previewCanvas');
+      const ctx = canvas.getContext('2d');
+      const img = state.loadedImage;
+
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      ctx.drawImage(img, 0, 0);
+
+      if (state.stampEnabled) {
+        drawVisualStamp(ctx, canvas.width, canvas.height);
+      }
+    }
+
+    function drawVisualStamp(ctx, w, h) {
+      const margin = Math.max(12, Math.round(Math.min(w, h) * 0.025));
+      const fontSize = Math.max(13, Math.round(w * 0.022));
+      const smallSize = Math.max(11, Math.round(fontSize * 0.8));
+      const lineHeight = Math.round(fontSize * 1.38);
+
+      const lines = [];
+      if (state.label.trim()) {
+        lines.push({ text: state.label.trim(), bold: true, size: fontSize });
+      }
+      lines.push({
+        text: `Lat ${state.lat.toFixed(6)}°  •  Long ${state.lon.toFixed(6)}°`,
+        bold: false,
+        size: smallSize
+      });
+      lines.push({
+        text: formatDmsString(state.lat, state.lon),
+        bold: false,
+        size: smallSize
+      });
+      const altText = state.alt !== '' && !isNaN(Number(state.alt))
+        ? `Alt: ${Number(state.alt).toFixed(1)}m ${state.altRef === 0 ? 'ASL' : 'BSL'}  •  `
+        : '';
+      const dtText = state.dateTimeLocal ? state.dateTimeLocal.replace('T', ' ') : '';
+      lines.push({
+        text: `${altText}${dtText}${dtText ? '  •  ' : ''}${state.method}`,
+        bold: false,
+        size: smallSize
+      });
+
+      const padX = Math.round(fontSize * 0.85);
+      const padY = Math.round(fontSize * 0.65);
+      const boxW = w - margin * 2;
+      const boxH = padY * 2 + lines.length * lineHeight;
+      const boxX = margin;
+      const boxY = state.stampPos === 'top' ? margin : h - boxH - margin;
+      const radius = Math.max(8, Math.round(fontSize * 0.45));
+
+      // Rounded translucent dark card
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.beginPath();
+      ctx.moveTo(boxX + radius, boxY);
+      ctx.lineTo(boxX + boxW - radius, boxY);
+      ctx.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + radius);
+      ctx.lineTo(boxX + boxW, boxY + boxH - radius);
+      ctx.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - radius, boxY + boxH);
+      ctx.lineTo(boxX + radius, boxY + boxH);
+      ctx.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - radius);
+      ctx.lineTo(boxX, boxY + radius);
+      ctx.quadraticCurveTo(boxX, boxY, boxX + radius, boxY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle teal accent bar on left
+      ctx.fillStyle = '#14b8a6';
+      ctx.fillRect(boxX, boxY + radius, Math.max(4, Math.round(fontSize * 0.22)), boxH - radius * 2);
+
+      // Text
+      let y = boxY + padY + fontSize * 0.85;
+      lines.forEach((line) => {
+        ctx.font = `${line.bold ? '700' : '500'} ${line.size}px Inter, system-ui, sans-serif`;
+        ctx.fillStyle = line.bold ? '#ffffff' : '#e2e8f0';
+        ctx.fillText(line.text, boxX + padX + 4, y, boxW - padX * 2 - 8);
+        y += lineHeight;
+      });
+      ctx.restore();
+    }
+
+    function updateStatusBadge(loaded, text, colorClass) {
+      const badge = document.getElementById('statusBadge');
+      badge.innerHTML = `<span class="w-2 h-2 rounded-full ${colorClass}"></span>${text}`;
+    }
+
+    // ---- File Handling ----
+    function handleFile(file) {
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        showToast('Please select a valid image file (JPEG, PNG, or WebP).', 'error');
+        return;
+      }
+
+      state.fileName = file.name;
+      state.mimeType = file.type;
+      state.isJpeg = file.type === 'image/jpeg' || file.type === 'image/jpg';
+      state.existingExif = null;
+      state.existingGps = null;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target.result;
+        state.originalDataUrl = dataUrl;
+
+        const img = new Image();
+        img.onload = () => {
+          state.loadedImage = img;
+          document.getElementById('dropZone').classList.add('hidden');
+          document.getElementById('previewWrapper').classList.remove('hidden');
+          document.getElementById('clearImageBtn').classList.remove('hidden');
+          document.getElementById('downloadBtn').disabled = false;
+
+          document.getElementById('fileNameLabel').textContent = file.name;
+          document.getElementById('fileMetaLabel').textContent = `${img.naturalWidth}×${img.naturalHeight} • ${formatFileSize(file.size)}`;
+          document.getElementById('formatNote').classList.toggle('hidden', state.isJpeg);
+
+          updateStatusBadge(true, state.isJpeg ? 'JPEG Ready (EXIF supported)' : 'Image Ready (JPEG export)', 'bg-teal-500');
+          renderPreviewCanvas();
+          inspectExistingExif(dataUrl);
+        };
+        img.onerror = () => showToast('Could not decode this image file.', 'error');
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function inspectExistingExif(dataUrl) {
+      const card = document.getElementById('existingExifCard');
+      const body = document.getElementById('existingExifBody');
+      const loadBtn = document.getElementById('loadExistingBtn');
+      const stripBtn = document.getElementById('stripGpsBtn');
+
+      card.classList.remove('hidden');
+      loadBtn.classList.add('hidden');
+      stripBtn.classList.add('hidden');
+
+      if (!state.isJpeg || typeof piexif === 'undefined') {
+        body.innerHTML = `<p class="text-slate-500">No native JPEG EXIF segment found (PNG/WebP uploads will receive fresh EXIF GPS tags when exported as JPEG).</p>`;
+        return;
+      }
+
+      try {
+        const exifObj = piexif.load(dataUrl);
+        state.existingExif = exifObj;
+        const gps = exifObj.GPS || {};
+        if (gps[piexif.GPSIFD.GPSLatitude] && gps[piexif.GPSIFD.GPSLongitude]) {
+          const lat = dmsRationalToDeg(gps[piexif.GPSIFD.GPSLatitude], gps[piexif.GPSIFD.GPSLatitudeRef] || 'N');
+          const lon = dmsRationalToDeg(gps[piexif.GPSIFD.GPSLongitude], gps[piexif.GPSIFD.GPSLongitudeRef] || 'E');
+          let altStr = 'Not set';
+          let altNum = null;
+          if (gps[piexif.GPSIFD.GPSAltitude]) {
+            const pair = gps[piexif.GPSIFD.GPSAltitude];
+            altNum = pair[1] ? pair[0] / pair[1] : Number(pair);
+            const ref = gps[piexif.GPSIFD.GPSAltitudeRef] === 1 ? 'BSL' : 'ASL';
+            altStr = `${altNum.toFixed(1)} m (${ref})`;
+          }
+          state.existingGps = { lat, lon, alt: altNum, altRef: gps[piexif.GPSIFD.GPSAltitudeRef] === 1 ? 1 : 0 };
+          body.innerHTML = `
+            <p><span class="font-medium text-slate-800">Coordinates:</span> <span class="font-mono">${lat.toFixed(6)}, ${lon.toFixed(6)}</span></p>
+            <p><span class="font-medium text-slate-800">DMS:</span> <span class="font-mono">${formatDmsString(lat, lon)}</span></p>
+            <p><span class="font-medium text-slate-800">Altitude:</span> <span class="font-mono">${altStr}</span></p>
+          `;
+          loadBtn.classList.remove('hidden');
+          stripBtn.classList.remove('hidden');
+        } else {
+          body.innerHTML = `<p class="text-slate-500">This JPEG currently has <strong>no GPS coordinates</strong> embedded.</p>`;
+        }
+      } catch (err) {
+        body.innerHTML = `<p class="text-slate-500">No readable EXIF segment detected in this JPEG. A fresh EXIF GPS block will be created on export.</p>`;
+      }
+    }
+
+    function buildExifObject(preserveExisting) {
+      let exifObj = { '0th': {}, 'Exif': {}, 'GPS': {}, 'Interop': {}, '1st': {}, 'thumbnail': null };
+      if (preserveExisting && state.existingExif) {
+        try {
+          exifObj = JSON.parse(JSON.stringify(state.existingExif));
+        } catch (e) {
+          // keep fresh object
+        }
+      }
+      if (!exifObj.GPS) exifObj.GPS = {};
+      if (!exifObj['0th']) exifObj['0th'] = {};
+      if (!exifObj.Exif) exifObj.Exif = {};
+
+      // Clean out conflicting old GPS tags
+      const gps = {};
+      gps[piexif.GPSIFD.GPSVersionID] = [2, 3, 0, 0];
+      gps[piexif.GPSIFD.GPSLatitudeRef] = state.lat >= 0 ? 'N' : 'S';
+      gps[piexif.GPSIFD.GPSLatitude] = degToDmsRational(state.lat);
+      gps[piexif.GPSIFD.GPSLongitudeRef] = state.lon >= 0 ? 'E' : 'W';
+      gps[piexif.GPSIFD.GPSLongitude] = degToDmsRational(state.lon);
+
+      if (state.alt !== '' && !isNaN(Number(state.alt))) {
+        gps[piexif.GPSIFD.GPSAltitudeRef] = Number(state.altRef) === 1 ? 1 : 0;
+        gps[piexif.GPSIFD.GPSAltitude] = [Math.round(Math.abs(Number(state.alt)) * 100), 100];
+      }
+
+      if (state.writeTimestamp) {
+        const utc = getUtcStampParts();
+        gps[piexif.GPSIFD.GPSTimeStamp] = utc.timeStamp;
+        gps[piexif.GPSIFD.GPSDateStamp] = utc.dateStamp;
+      }
+
+      gps[piexif.GPSIFD.GPSMapDatum] = 'WGS-84';
+      gps[piexif.GPSIFD.GPSProcessingMethod] = encodeGpsProcessingMethod(state.method);
+
+      exifObj.GPS = gps;
+      exifObj['0th'][piexif.ImageIFD.Software] = 'GeoTag Studio';
+      if (state.label.trim()) {
+        // ASCII safe fallback for ImageDescription
+        const safeAscii = state.label.trim().replace(/[^\x20-\x7E]/g, '');
+        if (safeAscii) exifObj['0th'][piexif.ImageIFD.ImageDescription] = safeAscii;
+      }
+
+      return exifObj;
+    }
+
+    function triggerDownload(dataUrl, prefix) {
+      const a = document.createElement('a');
+      const base = state.fileName ? state.fileName.replace(/\.[^.]+$/, '') : 'photo';
+      a.download = `${prefix}_${base}.jpg`;
+      a.href = dataUrl;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function exportGeoTaggedJpeg() {
+      if (!state.loadedImage) return;
+      if (typeof piexif === 'undefined') {
+        showToast('EXIF library failed to load. Please check your connection and reload.', 'error');
+        return;
+      }
+
+      try {
+        let baseJpegDataUrl;
+        // Preserve untouched original JPEG pixels when visual stamp is disabled
+        if (state.isJpeg && !state.stampEnabled && state.originalDataUrl) {
+          baseJpegDataUrl = state.originalDataUrl;
+        } else {
+          renderPreviewCanvas();
+          baseJpegDataUrl = document.getElementById('previewCanvas').toDataURL('image/jpeg', 0.94);
+        }
+
+        const exifObj = buildExifObject(state.isJpeg && !state.stampEnabled);
+        const exifBytes = piexif.dump(exifObj);
+        const outputDataUrl = piexif.insert(exifBytes, baseJpegDataUrl);
+
+        triggerDownload(outputDataUrl, 'geotagged');
+        showToast('Geo-tagged JPEG downloaded with embedded EXIF GPS metadata!', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to write EXIF GPS data. Try re-uploading or enabling JPEG conversion.', 'error');
+      }
+    }
+
+    function stripGpsAndDownload() {
+      if (!state.isJpeg || !state.originalDataUrl || !state.existingExif) return;
+      try {
+        const cleanObj = JSON.parse(JSON.stringify(state.existingExif));
+        cleanObj.GPS = {};
+        const exifBytes = piexif.dump(cleanObj);
+        const outputDataUrl = piexif.insert(exifBytes, state.originalDataUrl);
+        triggerDownload(outputDataUrl, 'no_gps');
+        showToast('GPS metadata stripped and clean JPEG downloaded.', 'success');
+      } catch (err) {
+        const stripped = piexif.remove(state.originalDataUrl);
+        triggerDownload(stripped, 'no_exif');
+        showToast('All EXIF metadata removed and JPEG downloaded.', 'success');
+      }
+    }
+
+    // ---- Geocoding (Search & Reverse Geocode with ArcGIS + Photon fallback) ----
+    let searchDebounceTimer = null;
+
+    async function geocodeSearch(query) {
+      const q = (query || '').trim();
+      if (!q) return [];
+      // 1. Try ArcGIS World Geocoding Service
+      try {
+        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&forStorage=false&maxLocations=6&outFields=Match_addr,City,Region,Country&SingleLine=${encodeURIComponent(q)}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.candidates) && data.candidates.length > 0) {
+            return data.candidates.map((c) => ({
+              name: c.address || (c.attributes && c.attributes.Match_addr) || q,
+              detail: [c.attributes?.City, c.attributes?.Region, c.attributes?.Country].filter(Boolean).join(', '),
+              lat: c.location.y,
+              lon: c.location.x
+            }));
+          }
+        }
+      } catch (e) {
+        // Fallback below
+      }
+
+      // 2. Fallback: Photon geocoding API
+      try {
+        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.features) && data.features.length > 0) {
+            return data.features.map((f) => {
+              const p = f.properties || {};
+              const [lon, lat] = f.geometry.coordinates;
+              const nameParts = [p.name, p.street].filter(Boolean);
+              const detailParts = [p.city || p.county, p.state, p.country].filter(Boolean);
+              return {
+                name: nameParts.join(', ') || detailParts.join(', ') || q,
+                detail: detailParts.join(', '),
+                lat,
+                lon
+              };
+            });
+          }
+        }
+      } catch (e) {
+        // Both failed
+      }
+      throw new Error('Could not reach location search service.');
+    }
+
+    async function reverseGeocode(lat, lon) {
+      // 1. Try ArcGIS reverseGeocode
+      try {
+        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?f=json&forStorage=false&location=${encodeURIComponent(lon)},${encodeURIComponent(lat)}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.address) {
+            const addr = data.address.Match_addr || data.address.LongLabel || data.address.ShortLabel ||
+              [data.address.Neighborhood, data.address.City, data.address.Region, data.address.CountryCode].filter(Boolean).join(', ');
+            if (addr) return addr;
+          }
+        }
+      } catch (e) {
+        // Fallback below
+      }
+
+      // 2. Fallback: Photon reverse
+      try {
+        const url = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.features) && data.features.length > 0) {
+            const p = data.features[0].properties || {};
+            const addr = [p.name, p.city || p.county, p.state, p.country].filter(Boolean).join(', ');
+            if (addr) return addr;
+          }
+        }
+      } catch (e) {
+        // Both failed
+      }
+      return null;
+    }
+
+    function setPlaceLabel(textValue) {
+      state.label = textValue;
+      document.getElementById('labelInput').value = textValue;
+      renderPreviewCanvas();
+    }
+
+    function renderSearchResults(results) {
+      const dd = document.getElementById('searchResultsDropdown');
+      if (!results.length) {
+        dd.innerHTML = `<div class="px-3.5 py-3 text-xs text-slate-500">No matching locations found. Try a broader city or landmark name.</div>`;
+        dd.classList.remove('hidden');
+        return;
+      }
+      dd.innerHTML = results.map((r, i) => `
+        <button type="button" data-idx="${i}"
+          class="w-full text-left px-3.5 py-2.5 hover:bg-teal-50 transition flex items-start gap-2.5">
+          <i data-lucide="map-pin" class="w-4 h-4 text-teal-600 shrink-0 mt-0.5"></i>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs sm:text-sm font-medium text-slate-800 truncate">${r.name}</p>
+            <p class="text-[11px] text-slate-500 truncate">${r.detail ? r.detail + ' • ' : ''}<span class="font-mono">${Number(r.lat).toFixed(5)}, ${Number(r.lon).toFixed(5)}</span></p>
+          </div>
+        </button>
+      `).join('');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      dd.classList.remove('hidden');
+
+      dd.querySelectorAll('button[data-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = results[Number(btn.dataset.idx)];
+          if (!item) return;
+          updateCoords(item.lat, item.lon, true);
+          map.setZoom(15);
+          const fullLabel = item.detail && !item.name.includes(item.detail) ? `${item.name}, ${item.detail}` : item.name;
+          setPlaceLabel(fullLabel);
+          document.getElementById('locationSearchInput').value = item.name;
+          dd.classList.add('hidden');
+          showToast(`Pinned: ${item.name}`, 'success');
+        });
+      });
+    }
+
+    async function runLocationSearch() {
+      const input = document.getElementById('locationSearchInput');
+      const dd = document.getElementById('searchResultsDropdown');
+      const btn = document.getElementById('searchLocationBtn');
+      const q = input.value.trim();
+      if (!q) {
+        dd.classList.add('hidden');
+        return;
+      }
+      const origText = btn.textContent;
+      btn.textContent = '...';
+      btn.disabled = true;
+      dd.innerHTML = `<div class="px-3.5 py-3 text-xs text-slate-500">Searching locations...</div>`;
+      dd.classList.remove('hidden');
+      try {
+        const results = await geocodeSearch(q);
+        renderSearchResults(results);
+      } catch (err) {
+        dd.innerHTML = `<div class="px-3.5 py-3 text-xs text-rose-600">Location search is currently unavailable. Please click the map or enter coordinates manually.</div>`;
+      } finally {
+        btn.textContent = origText;
+        btn.disabled = false;
+      }
+    }
+
+    // ---- Event Wiring ----
+    function initEvents() {
+      // Tabs
+      const tabStudioBtn = document.getElementById('tabStudioBtn');
+      const tabGuideBtn = document.getElementById('tabGuideBtn');
+      const studioView = document.getElementById('studioView');
+      const guideView = document.getElementById('guideView');
+
+      tabStudioBtn.addEventListener('click', () => {
+        tabStudioBtn.classList.add('bg-white', 'text-teal-700', 'shadow-sm');
+        tabStudioBtn.classList.remove('text-slate-600');
+        tabGuideBtn.classList.remove('bg-white', 'text-teal-700', 'shadow-sm');
+        tabGuideBtn.classList.add('text-slate-600');
+        studioView.classList.remove('hidden');
+        guideView.classList.add('hidden');
+        setTimeout(() => map && map.invalidateSize(), 100);
+      });
+
+      tabGuideBtn.addEventListener('click', () => {
+        tabGuideBtn.classList.add('bg-white', 'text-teal-700', 'shadow-sm');
+        tabGuideBtn.classList.remove('text-slate-600');
+        tabStudioBtn.classList.remove('bg-white', 'text-teal-700', 'shadow-sm');
+        tabStudioBtn.classList.add('text-slate-600');
+        guideView.classList.remove('hidden');
+        studioView.classList.add('hidden');
+      });
+
+      // File upload & drag/drop
+      const fileInput = document.getElementById('fileInput');
+      const dropZone = document.getElementById('dropZone');
+      fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+      dropZone.addEventListener('click', () => fileInput.click());
+      ['dragenter', 'dragover'].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.add('drop-active');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('drop-active');
+        });
+      });
+      dropZone.addEventListener('drop', (e) => handleFile(e.dataTransfer.files[0]));
+
+      document.getElementById('clearImageBtn').addEventListener('click', () => {
+        state.loadedImage = null;
+        state.originalDataUrl = null;
+        state.existingExif = null;
+        state.existingGps = null;
+        fileInput.value = '';
+        document.getElementById('dropZone').classList.remove('hidden');
+        document.getElementById('previewWrapper').classList.add('hidden');
+        document.getElementById('clearImageBtn').classList.add('hidden');
+        document.getElementById('existingExifCard').classList.add('hidden');
+        document.getElementById('downloadBtn').disabled = true;
+        updateStatusBadge(false, 'No image loaded', 'bg-slate-300');
+      });
+
+      // Existing EXIF actions
+      document.getElementById('loadExistingBtn').addEventListener('click', () => {
+        if (!state.existingGps) return;
+        if (state.existingGps.alt !== null) {
+          state.alt = Number(state.existingGps.alt.toFixed(1));
+          state.altRef = state.existingGps.altRef;
+          document.getElementById('altInput').value = state.alt;
+          document.getElementById('altRefInput').value = String(state.altRef);
+        }
+        updateCoords(state.existingGps.lat, state.existingGps.lon, true);
+        showToast('Loaded existing GPS coordinates onto the map.', 'success');
+      });
+      document.getElementById('stripGpsBtn').addEventListener('click', stripGpsAndDownload);
+
+      // Map controls
+      document.getElementById('layerToggleBtn').addEventListener('click', () => {
+        if (state.mapLayer === 'street') {
+          map.removeLayer(streetLayer);
+          satLayer.addTo(map);
+          state.mapLayer = 'sat';
+          document.getElementById('layerLabel').textContent = 'Street';
+        } else {
+          map.removeLayer(satLayer);
+          streetLayer.addTo(map);
+          state.mapLayer = 'street';
+          document.getElementById('layerLabel').textContent = 'Satellite';
+        }
+      });
+
+      document.getElementById('locateBtn').addEventListener('click', () => {
+        if (!navigator.geolocation) {
+          showToast('Geolocation is not supported by your browser.', 'error');
+          return;
+        }
+        showToast('Detecting GPS location...', 'info');
+        navigator.geolocation.getCurrentPosition(
+          async (pos) => {
+            const { latitude, longitude, altitude } = pos.coords;
+            state.method = 'GPS';
+            document.getElementById('methodInput').value = 'GPS';
+            state.dateTimeLocal = toLocalInputString(new Date());
+            document.getElementById('dateTimeInput').value = state.dateTimeLocal;
+            if (altitude !== null && !isNaN(altitude)) {
+              state.alt = Number(altitude.toFixed(1));
+              state.altRef = altitude < 0 ? 1 : 0;
+              document.getElementById('altInput').value = Math.abs(state.alt);
+              document.getElementById('altRefInput').value = String(state.altRef);
+            }
+            updateCoords(latitude, longitude, true);
+            map.setZoom(16);
+            const addr = await reverseGeocode(latitude, longitude);
+            if (addr) {
+              setPlaceLabel(addr);
+              showToast(`Auto geo-tagged: ${addr}`, 'success');
+            } else {
+              showToast('Auto geo-tagged with live GPS coordinates & timestamp!', 'success');
+            }
+          },
+          () => showToast('Location permission denied or unavailable. Search a place or click the map instead.', 'error'),
+          { enableHighAccuracy: true, timeout: 10000 }
+        );
+      });
+
+      // Location search & autocomplete wiring
+      const searchInput = document.getElementById('locationSearchInput');
+      const clearSearchBtn = document.getElementById('clearSearchBtn');
+      const searchDropdown = document.getElementById('searchResultsDropdown');
+
+      document.getElementById('searchLocationBtn').addEventListener('click', runLocationSearch);
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          clearTimeout(searchDebounceTimer);
+          runLocationSearch();
+        } else if (e.key === 'Escape') {
+          searchDropdown.classList.add('hidden');
+        }
+      });
+      searchInput.addEventListener('input', () => {
+        const hasVal = searchInput.value.trim().length > 0;
+        clearSearchBtn.classList.toggle('hidden', !hasVal);
+        clearTimeout(searchDebounceTimer);
+        if (searchInput.value.trim().length >= 3) {
+          searchDebounceTimer = setTimeout(runLocationSearch, 380);
+        } else {
+          searchDropdown.classList.add('hidden');
+        }
+      });
+      clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        clearSearchBtn.classList.add('hidden');
+        searchDropdown.classList.add('hidden');
+        searchInput.focus();
+      });
+      document.addEventListener('click', (e) => {
+        if (!searchDropdown.contains(e.target) && e.target !== searchInput && e.target.id !== 'searchLocationBtn') {
+          searchDropdown.classList.add('hidden');
+        }
+      });
+
+      // Manual reverse-geocode button next to Place Name
+      document.getElementById('reverseGeocodeBtn').addEventListener('click', async () => {
+        const btn = document.getElementById('reverseGeocodeBtn');
+        const orig = btn.innerHTML;
+        btn.textContent = 'Looking up...';
+        btn.disabled = true;
+        const addr = await reverseGeocode(state.lat, state.lon);
+        btn.innerHTML = orig;
+        btn.disabled = false;
+        if (addr) {
+          setPlaceLabel(addr);
+          showToast(`Address filled: ${addr}`, 'success');
+        } else {
+          showToast('Could not fetch address for these coordinates.', 'error');
+        }
+      });
+
+      // DD / DMS mode toggle
+      const modeDDBtn = document.getElementById('modeDDBtn');
+      const modeDMSBtn = document.getElementById('modeDMSBtn');
+      const ddInputs = document.getElementById('ddInputs');
+      const dmsInputs = document.getElementById('dmsInputs');
+
+      modeDDBtn.addEventListener('click', () => {
+        state.coordMode = 'dd';
+        modeDDBtn.classList.add('bg-white', 'text-teal-700', 'shadow-sm');
+        modeDMSBtn.classList.remove('bg-white', 'text-teal-700', 'shadow-sm');
+        ddInputs.classList.remove('hidden');
+        dmsInputs.classList.add('hidden');
+      });
+      modeDMSBtn.addEventListener('click', () => {
+        state.coordMode = 'dms';
+        modeDMSBtn.classList.add('bg-white', 'text-teal-700', 'shadow-sm');
+        modeDDBtn.classList.remove('bg-white', 'text-teal-700', 'shadow-sm');
+        dmsInputs.classList.remove('hidden');
+        ddInputs.classList.add('hidden');
+      });
+
+      // DD input listeners
+      ['latInput', 'lonInput'].forEach((id) => {
+        document.getElementById(id).addEventListener('input', () => {
+          const lat = parseFloat(document.getElementById('latInput').value);
+          const lon = parseFloat(document.getElementById('lonInput').value);
+          if (!isNaN(lat) && !isNaN(lon)) {
+            state.lat = clamp(lat, -90, 90);
+            state.lon = clamp(lon, -180, 180);
+            const la = degToDmsParts(state.lat);
+            const lo = degToDmsParts(state.lon);
+            document.getElementById('latDeg').value = la.d;
+            document.getElementById('latMin').value = la.m;
+            document.getElementById('latSec').value = la.s.toFixed(2);
+            document.getElementById('latRef').value = state.lat >= 0 ? 'N' : 'S';
+            document.getElementById('lonDeg').value = lo.d;
+            document.getElementById('lonMin').value = lo.m;
+            document.getElementById('lonSec').value = lo.s.toFixed(2);
+            document.getElementById('lonRef').value = state.lon >= 0 ? 'E' : 'W';
+            marker.setLatLng([state.lat, state.lon]);
+            map.panTo([state.lat, state.lon]);
+            renderExifTable();
+            renderPreviewCanvas();
+          }
+        });
+      });
+
+      // DMS input listeners
+      ['latDeg', 'latMin', 'latSec', 'latRef', 'lonDeg', 'lonMin', 'lonSec', 'lonRef'].forEach((id) => {
+        document.getElementById(id).addEventListener('input', () => {
+          const ld = Math.abs(parseFloat(document.getElementById('latDeg').value) || 0);
+          const lm = Math.abs(parseFloat(document.getElementById('latMin').value) || 0);
+          const ls = Math.abs(parseFloat(document.getElementById('latSec').value) || 0);
+          const lr = document.getElementById('latRef').value;
+          const od = Math.abs(parseFloat(document.getElementById('lonDeg').value) || 0);
+          const om = Math.abs(parseFloat(document.getElementById('lonMin').value) || 0);
+          const os = Math.abs(parseFloat(document.getElementById('lonSec').value) || 0);
+          const or = document.getElementById('lonRef').value;
+
+          let lat = clamp(ld + lm / 60 + ls / 3600, 0, 90);
+          let lon = clamp(od + om / 60 + os / 3600, 0, 180);
+          if (lr === 'S') lat = -lat;
+          if (or === 'W') lon = -lon;
+
+          state.lat = Number(lat.toFixed(6));
+          state.lon = Number(lon.toFixed(6));
+          document.getElementById('latInput').value = state.lat;
+          document.getElementById('lonInput').value = state.lon;
+          marker.setLatLng([state.lat, state.lon]);
+          map.panTo([state.lat, state.lon]);
+          renderExifTable();
+          renderPreviewCanvas();
+        });
+      });
+
+      // Other metadata fields
+      document.getElementById('altInput').addEventListener('input', (e) => {
+        state.alt = e.target.value;
+        renderExifTable();
+        renderPreviewCanvas();
+      });
+      document.getElementById('altRefInput').addEventListener('change', (e) => {
+        state.altRef = Number(e.target.value);
+        renderExifTable();
+        renderPreviewCanvas();
+      });
+      document.getElementById('methodInput').addEventListener('change', (e) => {
+        state.method = e.target.value;
+        renderExifTable();
+        renderPreviewCanvas();
+      });
+      document.getElementById('dateTimeInput').addEventListener('input', (e) => {
+        state.dateTimeLocal = e.target.value;
+        renderExifTable();
+        renderPreviewCanvas();
+      });
+      document.getElementById('labelInput').addEventListener('input', (e) => {
+        state.label = e.target.value;
+        renderPreviewCanvas();
+      });
+      document.getElementById('writeTimestampToggle').addEventListener('change', (e) => {
+        state.writeTimestamp = e.target.checked;
+        renderExifTable();
+      });
+      document.getElementById('stampToggle').addEventListener('change', (e) => {
+        state.stampEnabled = e.target.checked;
+        document.getElementById('stampOptions').classList.toggle('hidden', !e.target.checked);
+        renderPreviewCanvas();
+      });
+      document.querySelectorAll('input[name="stampPos"]').forEach((radio) => {
+        radio.addEventListener('change', (e) => {
+          state.stampPos = e.target.value;
+          renderPreviewCanvas();
+        });
+      });
+
+      // Export & Copy
+      document.getElementById('downloadBtn').addEventListener('click', exportGeoTaggedJpeg);
+      document.getElementById('copyCoordsBtn').addEventListener('click', async () => {
+        const text = `${state.lat.toFixed(6)}, ${state.lon.toFixed(6)}`;
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(`Copied: ${text}`, 'success');
+        } catch (err) {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast(`Copied: ${text}`, 'success');
+        }
+      });
+    }
+
+    // ---- Boot ----
+    window.addEventListener('DOMContentLoaded', () => {
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      state.dateTimeLocal = toLocalInputString(new Date());
+      document.getElementById('dateTimeInput').value = state.dateTimeLocal;
+      initMap();
+      initEvents();
+      updateCoords(state.lat, state.lon, false);
+    });
+  </script>
+</body>
+</html>
